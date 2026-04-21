@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>İnteraktif Sanat - İz Bırakan Mavi Silüet</title>
+    
+    <!-- Yapay Zeka (Arka Plan Silme) Kütüphaneleri -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+    
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+        }
+        #kamera {
+            display: none;
+        }
+        #yukleniyor {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #fff;
+            font-family: Arial, sans-serif;
+            font-size: 24px;
+            text-align: center;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+
+<div id="yukleniyor">Yapay Zeka Yükleniyor...<br>Lütfen kameraya izin verip bekleyin.</div>
+
+<video id="kamera" autoplay playsinline></video>
+<!-- Ana sanat tuvalimiz -->
+<canvas id="sanatTuvali"></canvas>
+
+<script>
+    const videoElement = document.getElementById('kamera');
+    const canvasElement = document.getElementById('sanatTuvali');
+    const ctx = canvasElement.getContext('2d');
+    const yukleniyorYazisi = document.getElementById('yukleniyor');
+
+    // Şeffaf silüeti oluşturmak için arka planda gizli bir tuval (buffer) kullanıyoruz
+    const kisiCanvas = document.createElement('canvas');
+    const kisiCtx = kisiCanvas.getContext('2d');
+
+    function boyutlandir() {
+        canvasElement.width = window.innerWidth;
+        canvasElement.height = window.innerHeight;
+        kisiCanvas.width = window.innerWidth;
+        kisiCanvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', boyutlandir);
+    boyutlandir();
+
+    function onResults(results) {
+        if (yukleniyorYazisi.style.display !== 'none') {
+            yukleniyorYazisi.style.display = 'none';
+        }
+
+        const videoOrani = results.image.width / results.image.height;
+        const ekranOrani = canvasElement.width / canvasElement.height;
+        let genislik, yukseklik, xPos, yPos;
+
+        if (ekranOrani > videoOrani) {
+            yukseklik = canvasElement.height;
+            genislik = videoOrani * canvasElement.height;
+            xPos = (canvasElement.width - genislik) / 2;
+            yPos = 0;
+        } else {
+            genislik = canvasElement.width;
+            yukseklik = canvasElement.width / videoOrani;
+            xPos = 0;
+            yPos = (canvasElement.height - yukseklik) / 2;
+        }
+
+        // --- ADIM 1: GİZLİ TUVALDE SADECE SENİ YARI SAYDAM MAVİ ÇİZELİM ---
+        
+        kisiCtx.clearRect(0, 0, kisiCanvas.width, kisiCanvas.height);
+        kisiCtx.save();
+        
+        // Ayna efekti
+        kisiCtx.translate(kisiCanvas.width, 0);
+        kisiCtx.scale(-1, 1);
+        let tersX = kisiCanvas.width - genislik - xPos;
+
+        // Maskeyi çiz
+        kisiCtx.drawImage(results.segmentationMask, tersX, yPos, genislik, yukseklik);
+
+        // 'source-in' ile SADECE maskenin olduğu yerleri boya
+        kisiCtx.globalCompositeOperation = 'source-in';
+        
+        // Silüet Rengi: Ana gövdenin belli olması için şeffaflığı biraz artırdım (0.5 yaptım)
+        kisiCtx.fillStyle = 'rgba(0, 150, 255, 0.5)'; 
+        kisiCtx.fillRect(0, 0, kisiCanvas.width, kisiCanvas.height);
+        kisiCtx.restore();
+
+        // --- ADIM 2: ANA TUVALE (EKRANA) AKTARMA VE UZUN İZ BIRAKMA EFEKTİ ---
+        
+        // İZ BIRAKMA (TRAIL) AYARI BURADA!
+        // Eskiden 0.1'di. Şimdi 0.02 yaptım.
+        // Bu sayede arka plan anında siyah olmuyor, eski görüntülerin yavaşça siliniyor.
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.02)'; 
+        ctx.fillRect(0, 0, canvasElement.width, canvasElement.height);
+
+        // Gizli tuvalde hazırladığımız "Yarı Saydam Mavi Silüeti" ana ekrana çiz
+        // Eski silüetler silinmediği için sen hareket ettikçe üst üste binecekler.
+        ctx.drawImage(kisiCanvas, 0, 0);
+    }
+
+    // MediaPipe Kurulumu
+    const selfieSegmentation = new SelfieSegmentation({locateFile: (file) => {
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`;
+    }});
+
+    selfieSegmentation.setOptions({
+        modelSelection: 1,
+    });
+    selfieSegmentation.onResults(onResults);
+
+    const kamera = new Camera(videoElement, {
+        onFrame: async () => {
+            await selfieSegmentation.send({image: videoElement});
+        },
+        width: 640,
+        height: 480
+    });
+    kamera.start();
+
+</script>
+
+</body>
+</html>
